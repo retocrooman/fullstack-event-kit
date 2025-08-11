@@ -6,7 +6,7 @@ import { BaseAccountCommandHandler } from './base-account-command.handler';
 export class AddCoinsHandler extends BaseAccountCommandHandler implements ICommandHandler<AddCoinsCommand> {
   async execute(command: AddCoinsCommand): Promise<void> {
     const { accountId, amount } = command;
-    
+
     const aggregate = await this.loadAggregate(accountId);
     aggregate.addCoins({ accountId, amount });
     await this.saveAggregate(accountId, aggregate);
