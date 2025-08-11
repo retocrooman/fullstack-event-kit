@@ -1,4 +1,5 @@
 import { Injectable, Inject } from '@nestjs/common';
+import { DomainEvent } from '../base/base.aggregate';
 import { EventStore } from '../cqrs-types';
 import { InmemoryStoreService } from './inmemory-store.service';
 import { MongoDbStoreService } from './mongo-db-store.service';
@@ -30,17 +31,17 @@ export class EventStoreService {
     }
   }
 
-  async getEvents(aggregateId: string): Promise<any[]> {
+  async getEvents(aggregateId: string): Promise<DomainEvent[]> {
     const store = await this.getStoreInstance();
     return store.getEvents(aggregateId);
   }
 
-  async saveEvents(aggregateId: string, events: any[]): Promise<void> {
+  async saveEvents(aggregateId: string, events: DomainEvent[]): Promise<void> {
     const store = await this.getStoreInstance();
     return store.saveEvents(aggregateId, events);
   }
 
-  async saveEventsTransaction(operations: Array<{ aggregateId: string; events: any[] }>): Promise<void> {
+  async saveEventsTransaction(operations: Array<{ aggregateId: string; events: DomainEvent[] }>): Promise<void> {
     const validOperations = operations.filter(op => op.events.length > 0);
     if (validOperations.length === 0) return;
 
