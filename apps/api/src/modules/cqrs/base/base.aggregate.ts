@@ -95,7 +95,12 @@ export abstract class BaseAggregate extends AggregateRoot {
     this.applyEvent(event, true);
 
     // Track as uncommitted event for persistence
-    this.apply(event);
+    // Create an object with constructor.name for eventType detection
+    const eventObject = Object.assign(
+      Object.create({ constructor: { name: eventType } }),
+      enrichedPayload
+    );
+    this.apply(eventObject);
   }
 
   protected abstract applyEvent(event: DomainEvent, isNew: boolean): void;
