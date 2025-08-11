@@ -3,7 +3,7 @@ import { AggregateRoot } from '@nestjs/cqrs';
 export interface DomainEvent {
   readonly aggregateId: string;
   readonly eventType: string;
-  readonly payload: Record<string, unknown>;
+  readonly payload: Record<string, any>;
   readonly version: number;
   readonly timestamp: Date;
 }
@@ -45,13 +45,24 @@ export abstract class BaseAggregate extends AggregateRoot {
   getDomainEvents(): readonly DomainEvent[] {
     // Convert NestJS CQRS events to our DomainEvent interface
     const uncommittedEvents = super.getUncommittedEvents();
-    return uncommittedEvents.map((event: any, index: number) => ({
-      aggregateId: this.aggregateId,
-      eventType: event.constructor.name,
-      payload: event,
-      version: this.version + index + 1, // Each new event gets incremental version
-      timestamp: new Date(),
-    }));
+    const currentTimestamp = new Date();
+
+    return uncommittedEvents.map((event: object, index: number) => {
+      // Type guard to ensure event is a proper object
+      if (!event || typeof event !== 'object') {
+        throw new Error('Invalid event object');
+      }
+
+      const domainEvent: DomainEvent = {
+        aggregateId: this.aggregateId,
+        eventType: event.constructor.name,
+        payload: { ...event },
+        version: this.version + index + 1, // Each new event gets incremental version
+        timestamp: currentTimestamp,
+      };
+
+      return domainEvent;
+    });
   }
 
   markEventsAsCommitted(): void {
@@ -65,16 +76,19 @@ export abstract class BaseAggregate extends AggregateRoot {
   }
 
   protected emitEvent(eventType: string, payload: Record<string, unknown>): void {
+    const timestamp = new Date();
+    const enrichedPayload: Record<string, unknown> = {
+      ...payload,
+      aggregateId: this.aggregateId,
+      timestamp,
+    };
+
     const event: DomainEvent = {
       aggregateId: this.aggregateId,
       eventType,
-      payload: {
-        ...payload,
-        aggregateId: this.aggregateId,
-        timestamp: new Date(),
-      },
+      payload: enrichedPayload,
       version: 0, // Will be set properly in getDomainEvents
-      timestamp: new Date(),
+      timestamp,
     };
 
     // Apply the event to update internal state
