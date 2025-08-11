@@ -69,10 +69,10 @@ describe('BaseAggregate', () => {
 
       const events = aggregate.getDomainEvents();
       expect(events).toHaveLength(1);
-      expect(events[0].eventType).toBe('Object');
+      expect(events[0].eventType).toBe('ValueChangedEvent');
       expect(events[0].aggregateId).toBe(aggregateId);
       expect(events[0].version).toBe(1); // First event gets version 1
-      expect((events[0].payload as any).payload.newValue).toBe(newValue);
+      expect((events[0].payload as any).newValue).toBe(newValue);
     });
 
     it('should increment version for multiple events', () => {
