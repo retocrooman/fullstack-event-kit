@@ -59,7 +59,7 @@ export class AccountAggregate extends BaseAggregate {
   }
 
   // Command Handlers
-  AddCoins(payload: { accountId: string; amount: number }): void {
+  addCoins(payload: { accountId: string; amount: number }): void {
     this.ensureAccountExists(payload.accountId);
     this.validateAmount(payload.amount, 'add');
 
@@ -75,7 +75,7 @@ export class AccountAggregate extends BaseAggregate {
     this.emitEvent('CoinsAdded', event);
   }
 
-  DeductCoins(payload: { accountId: string; amount: number }): void {
+  deductCoins(payload: { accountId: string; amount: number }): void {
     this.ensureAccountExists(payload.accountId);
     this.validateAmount(payload.amount, 'deduct');
     this.validateSufficientBalance(payload.amount);
@@ -92,7 +92,7 @@ export class AccountAggregate extends BaseAggregate {
     this.emitEvent('CoinsDeducted', event);
   }
 
-  ReceiveCoins(payload: { accountId: string; fromAccountId: string; amount: number }): void {
+  receiveCoins(payload: { accountId: string; fromAccountId: string; amount: number }): void {
     this.ensureAccountExists(payload.accountId);
     this.validateAmount(payload.amount, 'receive');
 
@@ -109,7 +109,7 @@ export class AccountAggregate extends BaseAggregate {
     this.emitEvent('CoinsReceived', event);
   }
 
-  TransferCoins(payload: { fromAccountId: string; toAccountId: string; amount: number }): void {
+  transferCoins(payload: { fromAccountId: string; toAccountId: string; amount: number }): void {
     // For transfers, FROM account must exist - cannot transfer from non-existent account
     if (!this.exists) {
       throw new AccountNotFoundError(payload.fromAccountId);

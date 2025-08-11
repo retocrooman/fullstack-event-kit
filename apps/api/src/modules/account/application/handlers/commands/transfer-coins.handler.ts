@@ -15,8 +15,8 @@ export class TransferCoinsHandler extends BaseAccountCommandHandler implements I
     const toAggregate = await this.loadAggregate(toAccountId);
     
     // Execute business logic
-    fromAggregate.TransferCoins({ fromAccountId, toAccountId, amount });
-    toAggregate.ReceiveCoins({ accountId: toAccountId, fromAccountId, amount });
+    fromAggregate.transferCoins({ fromAccountId, toAccountId, amount });
+    toAggregate.receiveCoins({ accountId: toAccountId, fromAccountId, amount });
     
     // Save events atomically
     const operations = [

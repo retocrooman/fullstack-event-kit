@@ -8,7 +8,7 @@ export class AddCoinsHandler extends BaseAccountCommandHandler implements IComma
     const { accountId, amount } = command;
     
     const aggregate = await this.loadAggregate(accountId);
-    aggregate.AddCoins({ accountId, amount });
+    aggregate.addCoins({ accountId, amount });
     await this.saveAggregate(accountId, aggregate);
   }
 }

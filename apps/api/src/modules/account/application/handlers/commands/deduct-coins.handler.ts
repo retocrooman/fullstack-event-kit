@@ -8,7 +8,7 @@ export class DeductCoinsHandler extends BaseAccountCommandHandler implements ICo
     const { accountId, amount } = command;
     
     const aggregate = await this.loadAggregate(accountId);
-    aggregate.DeductCoins({ accountId, amount });
+    aggregate.deductCoins({ accountId, amount });
     await this.saveAggregate(accountId, aggregate);
   }
 }
