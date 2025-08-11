@@ -33,7 +33,7 @@ describe('AccountAggregate', () => {
 
   describe('AddCoins', () => {
     it('should create account if not exists and add coins', () => {
-      aggregate.AddCoins({ accountId, amount: 100 });
+      aggregate.addCoins({ accountId, amount: 100 });
 
       expect(aggregate.exists).toBe(true);
       expect(aggregate.coins).toBe(100);
@@ -43,14 +43,14 @@ describe('AccountAggregate', () => {
     });
 
     it('should add coins to existing account', () => {
-      aggregate.AddCoins({ accountId, amount: 100 });
-      aggregate.AddCoins({ accountId, amount: 50 });
+      aggregate.addCoins({ accountId, amount: 100 });
+      aggregate.addCoins({ accountId, amount: 50 });
 
       expect(aggregate.coins).toBe(150);
     });
 
     it('should emit CoinsAdded event', () => {
-      aggregate.AddCoins({ accountId, amount: 100 });
+      aggregate.addCoins({ accountId, amount: 100 });
 
       const events = aggregate.getDomainEvents();
       expect(events).toHaveLength(1);
@@ -64,28 +64,28 @@ describe('AccountAggregate', () => {
     });
 
     it('should throw error for zero amount', () => {
-      expect(() => aggregate.AddCoins({ accountId, amount: 0 })).toThrow(InvalidAmountError);
+      expect(() => aggregate.addCoins({ accountId, amount: 0 })).toThrow(InvalidAmountError);
     });
 
     it('should throw error for negative amount', () => {
-      expect(() => aggregate.AddCoins({ accountId, amount: -50 })).toThrow(InvalidAmountError);
+      expect(() => aggregate.addCoins({ accountId, amount: -50 })).toThrow(InvalidAmountError);
     });
   });
 
   describe('DeductCoins', () => {
     beforeEach(() => {
-      aggregate.AddCoins({ accountId, amount: 100 });
+      aggregate.addCoins({ accountId, amount: 100 });
       aggregate.markEventsAsCommitted();
     });
 
     it('should deduct coins from account', () => {
-      aggregate.DeductCoins({ accountId, amount: 30 });
+      aggregate.deductCoins({ accountId, amount: 30 });
 
       expect(aggregate.coins).toBe(70);
     });
 
     it('should emit CoinsDeducted event', () => {
-      aggregate.DeductCoins({ accountId, amount: 30 });
+      aggregate.deductCoins({ accountId, amount: 30 });
 
       const events = aggregate.getDomainEvents();
       expect(events).toHaveLength(1);
@@ -99,22 +99,22 @@ describe('AccountAggregate', () => {
     });
 
     it('should throw error for insufficient balance', () => {
-      expect(() => aggregate.DeductCoins({ accountId, amount: 150 })).toThrow(InsufficientCoinsError);
+      expect(() => aggregate.deductCoins({ accountId, amount: 150 })).toThrow(InsufficientCoinsError);
     });
 
     it('should throw error for zero amount', () => {
-      expect(() => aggregate.DeductCoins({ accountId, amount: 0 })).toThrow(InvalidAmountError);
+      expect(() => aggregate.deductCoins({ accountId, amount: 0 })).toThrow(InvalidAmountError);
     });
 
     it('should throw error for negative amount', () => {
-      expect(() => aggregate.DeductCoins({ accountId, amount: -50 })).toThrow(InvalidAmountError);
+      expect(() => aggregate.deductCoins({ accountId, amount: -50 })).toThrow(InvalidAmountError);
     });
 
     it('should create account if not exists before deducting', () => {
       const newAggregate = new AccountAggregate('new-account');
 
       // Account is created with 0 balance, so deduction will fail
-      expect(() => newAggregate.DeductCoins({ accountId: 'new-account', amount: 10 })).toThrow(InsufficientCoinsError);
+      expect(() => newAggregate.deductCoins({ accountId: 'new-account', amount: 10 })).toThrow(InsufficientCoinsError);
 
       // But account should be created
       expect(newAggregate.exists).toBe(true);
@@ -124,23 +124,23 @@ describe('AccountAggregate', () => {
 
   describe('ReceiveCoins', () => {
     it('should receive coins and create account if not exists', () => {
-      aggregate.ReceiveCoins({ accountId, fromAccountId: 'sender-123', amount: 75 });
+      aggregate.receiveCoins({ accountId, fromAccountId: 'sender-123', amount: 75 });
 
       expect(aggregate.exists).toBe(true);
       expect(aggregate.coins).toBe(75);
     });
 
     it('should add received coins to existing balance', () => {
-      aggregate.AddCoins({ accountId, amount: 100 });
+      aggregate.addCoins({ accountId, amount: 100 });
       aggregate.markEventsAsCommitted();
 
-      aggregate.ReceiveCoins({ accountId, fromAccountId: 'sender-123', amount: 75 });
+      aggregate.receiveCoins({ accountId, fromAccountId: 'sender-123', amount: 75 });
 
       expect(aggregate.coins).toBe(175);
     });
 
     it('should emit CoinsReceived event', () => {
-      aggregate.ReceiveCoins({ accountId, fromAccountId: 'sender-123', amount: 75 });
+      aggregate.receiveCoins({ accountId, fromAccountId: 'sender-123', amount: 75 });
 
       const events = aggregate.getDomainEvents();
       expect(events).toHaveLength(1);
@@ -155,13 +155,13 @@ describe('AccountAggregate', () => {
     });
 
     it('should throw error for zero amount', () => {
-      expect(() => aggregate.ReceiveCoins({ accountId, fromAccountId: 'sender', amount: 0 })).toThrow(
+      expect(() => aggregate.receiveCoins({ accountId, fromAccountId: 'sender', amount: 0 })).toThrow(
         InvalidAmountError,
       );
     });
 
     it('should throw error for negative amount', () => {
-      expect(() => aggregate.ReceiveCoins({ accountId, fromAccountId: 'sender', amount: -50 })).toThrow(
+      expect(() => aggregate.receiveCoins({ accountId, fromAccountId: 'sender', amount: -50 })).toThrow(
         InvalidAmountError,
       );
     });
@@ -171,18 +171,18 @@ describe('AccountAggregate', () => {
     const toAccountId = 'recipient-456';
 
     beforeEach(() => {
-      aggregate.AddCoins({ accountId, amount: 100 });
+      aggregate.addCoins({ accountId, amount: 100 });
       aggregate.markEventsAsCommitted();
     });
 
     it('should transfer coins to another account', () => {
-      aggregate.TransferCoins({ fromAccountId: accountId, toAccountId, amount: 40 });
+      aggregate.transferCoins({ fromAccountId: accountId, toAccountId, amount: 40 });
 
       expect(aggregate.coins).toBe(60);
     });
 
     it('should emit CoinsTransferred event', () => {
-      aggregate.TransferCoins({ fromAccountId: accountId, toAccountId, amount: 40 });
+      aggregate.transferCoins({ fromAccountId: accountId, toAccountId, amount: 40 });
 
       const events = aggregate.getDomainEvents();
       expect(events).toHaveLength(1);
@@ -200,7 +200,7 @@ describe('AccountAggregate', () => {
       const newAggregate = new AccountAggregate('non-existent');
 
       expect(() =>
-        newAggregate.TransferCoins({
+        newAggregate.transferCoins({
           fromAccountId: 'non-existent',
           toAccountId: 'recipient',
           amount: 50,
@@ -209,25 +209,25 @@ describe('AccountAggregate', () => {
     });
 
     it('should throw error for insufficient balance', () => {
-      expect(() => aggregate.TransferCoins({ fromAccountId: accountId, toAccountId, amount: 150 })).toThrow(
+      expect(() => aggregate.transferCoins({ fromAccountId: accountId, toAccountId, amount: 150 })).toThrow(
         InsufficientCoinsError,
       );
     });
 
     it('should throw error for self-transfer', () => {
-      expect(() => aggregate.TransferCoins({ fromAccountId: accountId, toAccountId: accountId, amount: 50 })).toThrow(
+      expect(() => aggregate.transferCoins({ fromAccountId: accountId, toAccountId: accountId, amount: 50 })).toThrow(
         InvalidTransferError,
       );
     });
 
     it('should throw error for zero amount', () => {
-      expect(() => aggregate.TransferCoins({ fromAccountId: accountId, toAccountId, amount: 0 })).toThrow(
+      expect(() => aggregate.transferCoins({ fromAccountId: accountId, toAccountId, amount: 0 })).toThrow(
         InvalidAmountError,
       );
     });
 
     it('should throw error for negative amount', () => {
-      expect(() => aggregate.TransferCoins({ fromAccountId: accountId, toAccountId, amount: -50 })).toThrow(
+      expect(() => aggregate.transferCoins({ fromAccountId: accountId, toAccountId, amount: -50 })).toThrow(
         InvalidAmountError,
       );
     });
@@ -347,9 +347,9 @@ describe('AccountAggregate', () => {
     });
 
     it('should maintain event order and versioning', () => {
-      aggregate.AddCoins({ accountId, amount: 100 });
-      aggregate.DeductCoins({ accountId, amount: 30 });
-      aggregate.ReceiveCoins({ accountId, fromAccountId: 'sender', amount: 50 });
+      aggregate.addCoins({ accountId, amount: 100 });
+      aggregate.deductCoins({ accountId, amount: 30 });
+      aggregate.receiveCoins({ accountId, fromAccountId: 'sender', amount: 50 });
 
       const events = aggregate.getDomainEvents();
 
@@ -369,19 +369,19 @@ describe('AccountAggregate', () => {
   describe('Complex Scenarios', () => {
     it('should handle multiple operations in sequence', () => {
       // Initial deposit
-      aggregate.AddCoins({ accountId, amount: 1000 });
+      aggregate.addCoins({ accountId, amount: 1000 });
       expect(aggregate.coins).toBe(1000);
 
       // Make a payment
-      aggregate.DeductCoins({ accountId, amount: 200 });
+      aggregate.deductCoins({ accountId, amount: 200 });
       expect(aggregate.coins).toBe(800);
 
       // Receive transfer
-      aggregate.ReceiveCoins({ accountId, fromAccountId: 'friend', amount: 150 });
+      aggregate.receiveCoins({ accountId, fromAccountId: 'friend', amount: 150 });
       expect(aggregate.coins).toBe(950);
 
       // Transfer to another account
-      aggregate.TransferCoins({ fromAccountId: accountId, toAccountId: 'merchant', amount: 300 });
+      aggregate.transferCoins({ fromAccountId: accountId, toAccountId: 'merchant', amount: 300 });
       expect(aggregate.coins).toBe(650);
 
       // Verify all events
@@ -396,14 +396,14 @@ describe('AccountAggregate', () => {
     });
 
     it('should maintain consistency after committing events', () => {
-      aggregate.AddCoins({ accountId, amount: 500 });
+      aggregate.addCoins({ accountId, amount: 500 });
       aggregate.markEventsAsCommitted();
 
       expect(aggregate.coins).toBe(500);
       expect(aggregate.getVersion()).toBe(1);
       expect(aggregate.getDomainEvents()).toHaveLength(0);
 
-      aggregate.DeductCoins({ accountId, amount: 100 });
+      aggregate.deductCoins({ accountId, amount: 100 });
 
       expect(aggregate.coins).toBe(400);
       expect(aggregate.getDomainEvents()).toHaveLength(1);
