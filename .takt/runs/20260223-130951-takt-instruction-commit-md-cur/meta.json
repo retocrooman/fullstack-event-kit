@@ -1,0 +1,13 @@
+{
+  "task": "<takt_instruction>\n## タスク\n\n`commit.md` を Cursor コマンドとして使えるように `.cursor/commands/commit.md` に移動する。\n\n## 要件\n\n| 優先度 | 作業内容 |\n|--------|----------|\n| 高 | プロジェクト内にある `commit.md` を探し、`.cursor/commands/commit.md` に移動する |\n| 高 | 元の場所の `commit.md` は削除する |\n| 高 | `.cursor/commands/` ディレクトリが存在しない場合は作成する |\n\n## 制約\n\n- ファイルの内容は変更しない\n\n## 確認方法\n\n- `.cursor/commands/commit.md` が存在すること\n- 元の場所に `commit.md` が残っていないこと\n</takt_instruction>",
+  "piece": "default-mini",
+  "runSlug": "20260223-130951-takt-instruction-commit-md-cur",
+  "runRoot": ".takt/runs/20260223-130951-takt-instruction-commit-md-cur",
+  "reportDirectory": ".takt/runs/20260223-130951-takt-instruction-commit-md-cur/reports",
+  "contextDirectory": ".takt/runs/20260223-130951-takt-instruction-commit-md-cur/context",
+  "logsDirectory": ".takt/runs/20260223-130951-takt-instruction-commit-md-cur/logs",
+  "status": "completed",
+  "startTime": "2026-02-23T13:09:51.747Z",
+  "endTime": "2026-02-23T13:15:11.272Z",
+  "iterations": 3
+}
