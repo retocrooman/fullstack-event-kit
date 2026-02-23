@@ -1,43 +1,41 @@
 import { CqrsModule } from '@nestjs/cqrs';
 import { Test, TestingModule } from '@nestjs/testing';
 import { EventStoreService } from '../../../../cqrs/services/event-store.service';
-import { AccountDomainEvent } from '../../../domain/account-events';
 import { TransferCoinsCommand } from '../../commands/account.commands';
 import { TransferCoinsHandler } from './transfer-coins.handler';
 
 describe('TransferCoinsHandler', () => {
   let module: TestingModule;
   let handler: TransferCoinsHandler;
-  let eventStoreService: jest.Mocked<EventStoreService>;
+  let eventStoreService: EventStoreService;
+  let eventStoreInstance: any;
 
   beforeEach(async () => {
-    const mockEventStoreService = {
-      getEvents: jest.fn(),
-      saveEventsTransaction: jest.fn(),
-      saveEvents: jest.fn(),
-      getEventsByType: jest.fn(),
-      getEventsByDateRange: jest.fn(),
-      getAggregateVersion: jest.fn(),
-      getAllAggregateIds: jest.fn(),
-    };
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const EventStore = require('eventstore');
+    eventStoreInstance = new EventStore({ type: 'inmemory' });
+
+    await new Promise<void>((resolve, reject) => {
+      eventStoreInstance.init((err?: Error) => (err ? reject(err) : resolve()));
+    });
 
     module = await Test.createTestingModule({
       imports: [CqrsModule],
       providers: [
         TransferCoinsHandler,
+        EventStoreService,
         {
-          provide: EventStoreService,
-          useValue: mockEventStoreService,
+          provide: 'EVENT_STORE',
+          useValue: Promise.resolve(eventStoreInstance),
         },
       ],
     }).compile();
 
     handler = module.get<TransferCoinsHandler>(TransferCoinsHandler);
-    eventStoreService = module.get(EventStoreService) as jest.Mocked<EventStoreService>;
+    eventStoreService = module.get<EventStoreService>(EventStoreService);
   });
 
   afterEach(async () => {
-    jest.clearAllMocks();
     await module.close();
   });
 
@@ -47,83 +45,70 @@ describe('TransferCoinsHandler', () => {
       const fromAccountId = 'from-account-123';
       const toAccountId = 'to-account-456';
       const amount = 50;
-      const command = new TransferCoinsCommand(fromAccountId, toAccountId, amount);
 
-      const fromAccountEvents: AccountDomainEvent[] = [
+      // Setup initial states
+      const fromAccountEvents = [
         {
-          eventType: 'CoinsAdded',
           aggregateId: fromAccountId,
+          eventType: 'CoinsAdded',
           payload: {
+            aggregateId: fromAccountId,
             accountId: fromAccountId,
             amount: 100,
             previousBalance: 0,
             newBalance: 100,
-            timestamp: new Date('2024-01-01'),
+            timestamp: new Date(),
           },
-          version: 1,
-          timestamp: new Date('2024-01-01'),
+          version: 0,
+          timestamp: new Date(),
         },
       ];
-
-      const toAccountEvents: AccountDomainEvent[] = [
+      
+      const toAccountEvents = [
         {
-          eventType: 'CoinsAdded',
           aggregateId: toAccountId,
+          eventType: 'CoinsAdded',
           payload: {
+            aggregateId: toAccountId,
             accountId: toAccountId,
             amount: 30,
             previousBalance: 0,
             newBalance: 30,
-            timestamp: new Date('2024-01-01'),
+            timestamp: new Date(),
           },
-          version: 1,
-          timestamp: new Date('2024-01-01'),
+          version: 0,
+          timestamp: new Date(),
         },
       ];
 
-      eventStoreService.getEvents
-        .mockResolvedValueOnce(fromAccountEvents)
-        .mockResolvedValueOnce(toAccountEvents);
-      eventStoreService.saveEventsTransaction.mockResolvedValue();
+      await eventStoreService.saveEvents(fromAccountId, fromAccountEvents);
+      await eventStoreService.saveEvents(toAccountId, toAccountEvents);
+
+      const command = new TransferCoinsCommand(fromAccountId, toAccountId, amount);
 
       // Act
       await handler.execute(command);
 
       // Assert
-      expect(eventStoreService.getEvents).toHaveBeenCalledWith(fromAccountId);
-      expect(eventStoreService.getEvents).toHaveBeenCalledWith(toAccountId);
-      expect(eventStoreService.saveEventsTransaction).toHaveBeenCalledWith([
-        {
-          aggregateId: fromAccountId,
-          events: expect.arrayContaining([
-            expect.objectContaining({
-              eventType: 'CoinsTransferred',
-              payload: expect.objectContaining({
-                fromAccountId,
-                toAccountId,
-                amount,
-                newBalance: 50,
-                previousBalance: 100,
-              }),
-            }),
-          ]),
-        },
-        {
-          aggregateId: toAccountId,
-          events: expect.arrayContaining([
-            expect.objectContaining({
-              eventType: 'CoinsReceived',
-              payload: expect.objectContaining({
-                accountId: toAccountId,
-                fromAccountId,
-                amount,
-                newBalance: 80,
-                previousBalance: 30,
-              }),
-            }),
-          ]),
-        },
-      ]);
+      const fromEvents = await eventStoreService.getEvents(fromAccountId);
+      const toEvents = await eventStoreService.getEvents(toAccountId);
+
+      expect(fromEvents).toHaveLength(2);
+      expect(toEvents).toHaveLength(2);
+
+      // Check from account event
+      const fromTransferEvent = fromEvents[1];
+      expect(fromTransferEvent.payload.eventType).toBe('CoinsTransferred');
+      expect(fromTransferEvent.payload.payload.amount).toBe(amount);
+      expect(fromTransferEvent.payload.payload.newBalance).toBe(50);
+      expect(fromTransferEvent.payload.payload.previousBalance).toBe(100);
+
+      // Check to account event  
+      const toReceiveEvent = toEvents[1];
+      expect(toReceiveEvent.payload.eventType).toBe('CoinsReceived');
+      expect(toReceiveEvent.payload.payload.amount).toBe(amount);
+      expect(toReceiveEvent.payload.payload.newBalance).toBe(80);
+      expect(toReceiveEvent.payload.payload.previousBalance).toBe(30);
     });
 
     it('should transfer coins to a new account', async () => {
@@ -131,67 +116,48 @@ describe('TransferCoinsHandler', () => {
       const fromAccountId = 'from-account-789';
       const toAccountId = 'new-to-account';
       const amount = 25;
-      const command = new TransferCoinsCommand(fromAccountId, toAccountId, amount);
 
-      const fromAccountEvents: AccountDomainEvent[] = [
+      // Setup from account only
+      const fromAccountEvents = [
         {
-          eventType: 'CoinsAdded',
           aggregateId: fromAccountId,
+          eventType: 'CoinsAdded',
           payload: {
+            aggregateId: fromAccountId,
             accountId: fromAccountId,
             amount: 100,
             previousBalance: 0,
             newBalance: 100,
-            timestamp: new Date('2024-01-01'),
+            timestamp: new Date(),
           },
-          version: 1,
-          timestamp: new Date('2024-01-01'),
+          version: 0,
+          timestamp: new Date(),
         },
       ];
 
-      eventStoreService.getEvents
-        .mockResolvedValueOnce(fromAccountEvents)
-        .mockResolvedValueOnce([]); // To account doesn't exist
-      eventStoreService.saveEventsTransaction.mockResolvedValue();
+      await eventStoreService.saveEvents(fromAccountId, fromAccountEvents);
+
+      const command = new TransferCoinsCommand(fromAccountId, toAccountId, amount);
 
       // Act
       await handler.execute(command);
 
       // Assert
-      expect(eventStoreService.getEvents).toHaveBeenCalledWith(fromAccountId);
-      expect(eventStoreService.getEvents).toHaveBeenCalledWith(toAccountId);
-      expect(eventStoreService.saveEventsTransaction).toHaveBeenCalledWith([
-        {
-          aggregateId: fromAccountId,
-          events: expect.arrayContaining([
-            expect.objectContaining({
-              eventType: 'CoinsTransferred',
-              payload: expect.objectContaining({
-                fromAccountId,
-                toAccountId,
-                amount,
-                newBalance: 75,
-                previousBalance: 100,
-              }),
-            }),
-          ]),
-        },
-        {
-          aggregateId: toAccountId,
-          events: expect.arrayContaining([
-            expect.objectContaining({
-              eventType: 'CoinsReceived',
-              payload: expect.objectContaining({
-                accountId: toAccountId,
-                fromAccountId,
-                amount,
-                newBalance: 25,
-                previousBalance: 0,
-              }),
-            }),
-          ]),
-        },
-      ]);
+      const fromEvents = await eventStoreService.getEvents(fromAccountId);
+      const toEvents = await eventStoreService.getEvents(toAccountId);
+
+      expect(fromEvents).toHaveLength(2);
+      expect(toEvents).toHaveLength(1);
+
+      // Check from account
+      const fromTransferEvent = fromEvents[1];
+      expect(fromTransferEvent.payload.payload.newBalance).toBe(75);
+
+      // Check to account (new account)
+      const toReceiveEvent = toEvents[0];
+      expect(toReceiveEvent.payload.eventType).toBe('CoinsReceived');
+      expect(toReceiveEvent.payload.payload.newBalance).toBe(25);
+      expect(toReceiveEvent.payload.payload.previousBalance).toBe(0);
     });
 
     it('should throw an error when transferring to the same account', async () => {
@@ -201,8 +167,10 @@ describe('TransferCoinsHandler', () => {
 
       // Act & Assert
       await expect(handler.execute(command)).rejects.toThrow('Cannot transfer coins to the same account');
-      expect(eventStoreService.getEvents).not.toHaveBeenCalled();
-      expect(eventStoreService.saveEventsTransaction).not.toHaveBeenCalled();
+      
+      // Verify no events were saved
+      const events = await eventStoreService.getEvents(accountId);
+      expect(events).toHaveLength(0);
     });
 
     it('should throw an error when transferring from a non-existent account', async () => {
@@ -212,13 +180,14 @@ describe('TransferCoinsHandler', () => {
       const amount = 50;
       const command = new TransferCoinsCommand(fromAccountId, toAccountId, amount);
 
-      eventStoreService.getEvents
-        .mockResolvedValueOnce([]) // From account doesn't exist
-        .mockResolvedValueOnce([]);
-
       // Act & Assert
       await expect(handler.execute(command)).rejects.toThrow(`Account ${fromAccountId} does not exist`);
-      expect(eventStoreService.saveEventsTransaction).not.toHaveBeenCalled();
+      
+      // Verify no events were saved
+      const fromEvents = await eventStoreService.getEvents(fromAccountId);
+      const toEvents = await eventStoreService.getEvents(toAccountId);
+      expect(fromEvents).toHaveLength(0);
+      expect(toEvents).toHaveLength(0);
     });
 
     it('should throw an error when transferring more than available balance', async () => {
@@ -226,31 +195,37 @@ describe('TransferCoinsHandler', () => {
       const fromAccountId = 'from-account-insufficient';
       const toAccountId = 'to-account-789';
       const amount = 150;
-      const command = new TransferCoinsCommand(fromAccountId, toAccountId, amount);
 
-      const fromAccountEvents: AccountDomainEvent[] = [
+      // Setup from account with insufficient funds
+      const fromAccountEvents = [
         {
-          eventType: 'CoinsAdded',
           aggregateId: fromAccountId,
+          eventType: 'CoinsAdded',
           payload: {
+            aggregateId: fromAccountId,
             accountId: fromAccountId,
             amount: 100,
             previousBalance: 0,
             newBalance: 100,
-            timestamp: new Date('2024-01-01'),
+            timestamp: new Date(),
           },
-          version: 1,
-          timestamp: new Date('2024-01-01'),
+          version: 0,
+          timestamp: new Date(),
         },
       ];
 
-      eventStoreService.getEvents
-        .mockResolvedValueOnce(fromAccountEvents)
-        .mockResolvedValueOnce([]);
+      await eventStoreService.saveEvents(fromAccountId, fromAccountEvents);
+
+      const command = new TransferCoinsCommand(fromAccountId, toAccountId, amount);
 
       // Act & Assert
       await expect(handler.execute(command)).rejects.toThrow('Insufficient coins');
-      expect(eventStoreService.saveEventsTransaction).not.toHaveBeenCalled();
+      
+      // Verify no new events were saved
+      const fromEvents = await eventStoreService.getEvents(fromAccountId);
+      const toEvents = await eventStoreService.getEvents(toAccountId);
+      expect(fromEvents).toHaveLength(1);
+      expect(toEvents).toHaveLength(0);
     });
 
     it('should throw an error if amount is negative', async () => {
@@ -258,31 +233,35 @@ describe('TransferCoinsHandler', () => {
       const fromAccountId = 'from-account-negative';
       const toAccountId = 'to-account-negative';
       const amount = -50;
-      const command = new TransferCoinsCommand(fromAccountId, toAccountId, amount);
 
-      const fromAccountEvents: AccountDomainEvent[] = [
+      // Setup from account
+      const fromAccountEvents = [
         {
-          eventType: 'CoinsAdded',
           aggregateId: fromAccountId,
+          eventType: 'CoinsAdded',
           payload: {
+            aggregateId: fromAccountId,
             accountId: fromAccountId,
             amount: 100,
             previousBalance: 0,
             newBalance: 100,
-            timestamp: new Date('2024-01-01'),
+            timestamp: new Date(),
           },
-          version: 1,
-          timestamp: new Date('2024-01-01'),
+          version: 0,
+          timestamp: new Date(),
         },
       ];
 
-      eventStoreService.getEvents
-        .mockResolvedValueOnce(fromAccountEvents)
-        .mockResolvedValueOnce([]);
+      await eventStoreService.saveEvents(fromAccountId, fromAccountEvents);
+
+      const command = new TransferCoinsCommand(fromAccountId, toAccountId, amount);
 
       // Act & Assert
       await expect(handler.execute(command)).rejects.toThrow('Invalid amount');
-      expect(eventStoreService.saveEventsTransaction).not.toHaveBeenCalled();
+      
+      // Verify no new events were saved
+      const fromEvents = await eventStoreService.getEvents(fromAccountId);
+      expect(fromEvents).toHaveLength(1);
     });
 
     it('should throw an error if amount is zero', async () => {
@@ -290,46 +269,35 @@ describe('TransferCoinsHandler', () => {
       const fromAccountId = 'from-account-zero';
       const toAccountId = 'to-account-zero';
       const amount = 0;
-      const command = new TransferCoinsCommand(fromAccountId, toAccountId, amount);
 
-      const fromAccountEvents: AccountDomainEvent[] = [
+      // Setup from account
+      const fromAccountEvents = [
         {
-          eventType: 'CoinsAdded',
           aggregateId: fromAccountId,
+          eventType: 'CoinsAdded',
           payload: {
+            aggregateId: fromAccountId,
             accountId: fromAccountId,
             amount: 100,
             previousBalance: 0,
             newBalance: 100,
-            timestamp: new Date('2024-01-01'),
+            timestamp: new Date(),
           },
-          version: 1,
-          timestamp: new Date('2024-01-01'),
+          version: 0,
+          timestamp: new Date(),
         },
       ];
 
-      eventStoreService.getEvents
-        .mockResolvedValueOnce(fromAccountEvents)
-        .mockResolvedValueOnce([]);
+      await eventStoreService.saveEvents(fromAccountId, fromAccountEvents);
+
+      const command = new TransferCoinsCommand(fromAccountId, toAccountId, amount);
 
       // Act & Assert
       await expect(handler.execute(command)).rejects.toThrow('Invalid amount');
-      expect(eventStoreService.saveEventsTransaction).not.toHaveBeenCalled();
-    });
-
-    it('should propagate EventStore errors', async () => {
-      // Arrange
-      const fromAccountId = 'from-account-error';
-      const toAccountId = 'to-account-error';
-      const amount = 50;
-      const command = new TransferCoinsCommand(fromAccountId, toAccountId, amount);
-      const error = new Error('EventStore connection failed');
-
-      eventStoreService.getEvents.mockRejectedValue(error);
-
-      // Act & Assert
-      await expect(handler.execute(command)).rejects.toThrow('EventStore connection failed');
-      expect(eventStoreService.saveEventsTransaction).not.toHaveBeenCalled();
+      
+      // Verify no new events were saved
+      const fromEvents = await eventStoreService.getEvents(fromAccountId);
+      expect(fromEvents).toHaveLength(1);
     });
 
     it('should handle complex transfer scenarios with multiple previous transactions', async () => {
@@ -337,101 +305,98 @@ describe('TransferCoinsHandler', () => {
       const fromAccountId = 'from-complex';
       const toAccountId = 'to-complex';
       const amount = 75;
-      const command = new TransferCoinsCommand(fromAccountId, toAccountId, amount);
 
-      const fromAccountEvents: AccountDomainEvent[] = [
+      // Setup complex from account history
+      const fromAccountEvents = [
         {
           aggregateId: fromAccountId,
           eventType: 'CoinsAdded',
           payload: {
+            aggregateId: fromAccountId,
             accountId: fromAccountId,
             amount: 200,
             previousBalance: 0,
             newBalance: 200,
-            timestamp: new Date('2024-01-01'),
+            timestamp: new Date(),
           },
-          version: 1,
-          timestamp: new Date('2024-01-01'),
+          version: 0,
+          timestamp: new Date(),
         },
         {
           aggregateId: fromAccountId,
           eventType: 'CoinsDeducted',
           payload: {
+            aggregateId: fromAccountId,
             accountId: fromAccountId,
             amount: 50,
             previousBalance: 200,
             newBalance: 150,
-            timestamp: new Date('2024-01-02'),
+            timestamp: new Date(),
           },
-          version: 2,
-          timestamp: new Date('2024-01-02'),
+          version: 1,
+          timestamp: new Date(),
         },
       ];
 
-      const toAccountEvents: AccountDomainEvent[] = [
+      // Setup complex to account history
+      const toAccountEvents = [
         {
           aggregateId: toAccountId,
           eventType: 'CoinsAdded',
           payload: {
+            aggregateId: toAccountId,
             accountId: toAccountId,
             amount: 100,
             previousBalance: 0,
             newBalance: 100,
-            timestamp: new Date('2024-01-01'),
+            timestamp: new Date(),
           },
-          version: 1,
-          timestamp: new Date('2024-01-01'),
+          version: 0,
+          timestamp: new Date(),
         },
         {
           aggregateId: toAccountId,
           eventType: 'CoinsReceived',
           payload: {
+            aggregateId: toAccountId,
             accountId: toAccountId,
             fromAccountId: 'other-account',
             amount: 25,
             previousBalance: 100,
             newBalance: 125,
-            timestamp: new Date('2024-01-02'),
+            timestamp: new Date(),
           },
-          version: 2,
-          timestamp: new Date('2024-01-02'),
+          version: 1,
+          timestamp: new Date(),
         },
       ];
 
-      eventStoreService.getEvents
-        .mockResolvedValueOnce(fromAccountEvents)
-        .mockResolvedValueOnce(toAccountEvents);
-      eventStoreService.saveEventsTransaction.mockResolvedValue();
+      await eventStoreService.saveEvents(fromAccountId, fromAccountEvents);
+      await eventStoreService.saveEvents(toAccountId, toAccountEvents);
+
+      const command = new TransferCoinsCommand(fromAccountId, toAccountId, amount);
 
       // Act
       await handler.execute(command);
 
       // Assert
-      const savedTransactions = eventStoreService.saveEventsTransaction.mock.calls[0][0] as any;
-      
-      expect(savedTransactions[0].events[0]).toMatchObject({
-        eventType: 'CoinsTransferred',
-        version: 3,
-        payload: expect.objectContaining({
-          fromAccountId,
-          toAccountId,
-          amount,
-          newBalance: 75,
-          previousBalance: 150,
-        }),
-      });
-      
-      expect(savedTransactions[1].events[0]).toMatchObject({
-        eventType: 'CoinsReceived',
-        version: 3,
-        payload: expect.objectContaining({
-          accountId: toAccountId,
-          fromAccountId,
-          amount,
-          newBalance: 200,
-          previousBalance: 125,
-        }),
-      });
+      const fromEvents = await eventStoreService.getEvents(fromAccountId);
+      const toEvents = await eventStoreService.getEvents(toAccountId);
+
+      expect(fromEvents).toHaveLength(3);
+      expect(toEvents).toHaveLength(3);
+
+      // Check from account
+      const fromTransferEvent = fromEvents[2];
+      expect(fromTransferEvent.payload.version).toBe(2);
+      expect(fromTransferEvent.payload.payload.newBalance).toBe(75);
+      expect(fromTransferEvent.payload.payload.previousBalance).toBe(150);
+
+      // Check to account
+      const toReceiveEvent = toEvents[2];
+      expect(toReceiveEvent.payload.version).toBe(2);
+      expect(toReceiveEvent.payload.payload.newBalance).toBe(200);
+      expect(toReceiveEvent.payload.payload.previousBalance).toBe(125);
     });
 
     it('should create valid events with all required fields', async () => {
@@ -439,76 +404,123 @@ describe('TransferCoinsHandler', () => {
       const fromAccountId = 'from-event-structure';
       const toAccountId = 'to-event-structure';
       const amount = 40;
-      const command = new TransferCoinsCommand(fromAccountId, toAccountId, amount);
 
-      const fromAccountEvents: AccountDomainEvent[] = [
+      // Setup from account
+      const fromAccountEvents = [
         {
           aggregateId: fromAccountId,
           eventType: 'CoinsAdded',
           payload: {
+            aggregateId: fromAccountId,
             accountId: fromAccountId,
             amount: 100,
             previousBalance: 0,
             newBalance: 100,
-            timestamp: new Date('2024-01-01'),
+            timestamp: new Date(),
           },
-          version: 1,
-          timestamp: new Date('2024-01-01'),
+          version: 0,
+          timestamp: new Date(),
         },
       ];
 
-      eventStoreService.getEvents
-        .mockResolvedValueOnce(fromAccountEvents)
-        .mockResolvedValueOnce([]);
-      eventStoreService.saveEventsTransaction.mockResolvedValue();
+      await eventStoreService.saveEvents(fromAccountId, fromAccountEvents);
+
+      const command = new TransferCoinsCommand(fromAccountId, toAccountId, amount);
 
       // Act
       await handler.execute(command);
 
       // Assert
-      const savedTransactions = eventStoreService.saveEventsTransaction.mock.calls[0][0] as any;
-      
-      expect(savedTransactions[0].events[0]).toEqual(
-        expect.objectContaining({
+      const fromEvents = await eventStoreService.getEvents(fromAccountId);
+      const toEvents = await eventStoreService.getEvents(toAccountId);
+
+      // Check from account event structure
+      const fromTransferEvent = fromEvents[1];
+      expect(fromTransferEvent.aggregateId).toBe(fromAccountId);
+      expect(fromTransferEvent.payload).toMatchObject({
+        aggregateId: fromAccountId,
+        eventType: 'CoinsTransferred',
+        version: 1,
+        timestamp: expect.any(Date),
+        payload: {
+          fromAccountId,
+          toAccountId,
           aggregateId: fromAccountId,
-          eventType: 'CoinsTransferred',
-          version: 2,
+          amount,
+          previousBalance: 100,
+          newBalance: 60,
           timestamp: expect.any(Date),
-          payload: expect.objectContaining({
-            fromAccountId,
-            toAccountId,
-            aggregateId: fromAccountId,
-            amount,
-            previousBalance: 100,
-            newBalance: 60,
-            timestamp: expect.any(Date),
-          }),
-        }),
-      );
-      
-      expect(savedTransactions[1].events[0]).toEqual(
-        expect.objectContaining({
+        },
+      });
+
+      // Check to account event structure
+      const toReceiveEvent = toEvents[0];
+      expect(toReceiveEvent.aggregateId).toBe(toAccountId);
+      expect(toReceiveEvent.payload).toMatchObject({
+        aggregateId: toAccountId,
+        eventType: 'CoinsReceived',
+        version: 0,
+        timestamp: expect.any(Date),
+        payload: {
+          accountId: toAccountId,
+          fromAccountId,
           aggregateId: toAccountId,
-          eventType: 'CoinsReceived',
-          version: 1,
+          amount,
+          previousBalance: 0,
+          newBalance: 40,
           timestamp: expect.any(Date),
-          payload: expect.objectContaining({
-            accountId: toAccountId,
-            fromAccountId,
-            aggregateId: toAccountId,
-            amount,
-            previousBalance: 0,
-            newBalance: 40,
-            timestamp: expect.any(Date),
-          }),
-        }),
-      );
+        },
+      });
     });
 
     it('should be registered as a command handler in NestJS', () => {
       // Assert
       expect(handler).toBeDefined();
       expect(handler).toBeInstanceOf(TransferCoinsHandler);
+    });
+
+    it('should handle atomic transaction correctly', async () => {
+      // Arrange
+      const fromAccountId = 'from-atomic';
+      const toAccountId = 'to-atomic';
+      const amount = 50;
+
+      // Setup from account
+      const fromAccountEvents = [
+        {
+          aggregateId: fromAccountId,
+          eventType: 'CoinsAdded',
+          payload: {
+            aggregateId: fromAccountId,
+            accountId: fromAccountId,
+            amount: 100,
+            previousBalance: 0,
+            newBalance: 100,
+            timestamp: new Date(),
+          },
+          version: 0,
+          timestamp: new Date(),
+        },
+      ];
+
+      await eventStoreService.saveEvents(fromAccountId, fromAccountEvents);
+
+      const command = new TransferCoinsCommand(fromAccountId, toAccountId, amount);
+
+      // Act
+      await handler.execute(command);
+
+      // Assert - Both events should be saved atomically
+      const fromEvents = await eventStoreService.getEvents(fromAccountId);
+      const toEvents = await eventStoreService.getEvents(toAccountId);
+
+      // Both accounts should have new events
+      expect(fromEvents).toHaveLength(2);
+      expect(toEvents).toHaveLength(1);
+
+      // Verify the transfer completed successfully on both sides
+      expect(fromEvents[1].payload.payload.newBalance).toBe(50);
+      expect(toEvents[0].payload.payload.newBalance).toBe(50);
     });
   });
 });

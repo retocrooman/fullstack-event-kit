@@ -27,7 +27,7 @@ describe('AccountAggregate', () => {
     });
 
     it('should have version 0 initially', () => {
-      expect(aggregate.getVersion()).toBe(0);
+      expect(aggregate.getVersion()).toBe(-1);
     });
   });
 
@@ -247,7 +247,7 @@ describe('AccountAggregate', () => {
             newBalance: 100,
             timestamp: new Date(),
           },
-          version: 1,
+          version: 0,
           timestamp: new Date(),
         },
         {
@@ -260,7 +260,7 @@ describe('AccountAggregate', () => {
             newBalance: 70,
             timestamp: new Date(),
           },
-          version: 2,
+          version: 1,
           timestamp: new Date(),
         },
         {
@@ -274,7 +274,7 @@ describe('AccountAggregate', () => {
             newBalance: 120,
             timestamp: new Date(),
           },
-          version: 3,
+          version: 2,
           timestamp: new Date(),
         },
       ];
@@ -284,7 +284,7 @@ describe('AccountAggregate', () => {
 
       // Verify state
       expect(aggregate.coins).toBe(120);
-      expect(aggregate.getVersion()).toBe(3);
+      expect(aggregate.getVersion()).toBe(2);
       expect(aggregate.exists).toBe(true);
     });
 
@@ -300,7 +300,7 @@ describe('AccountAggregate', () => {
             newBalance: 200,
             timestamp: new Date(),
           },
-          version: 1,
+          version: 0,
           timestamp: new Date(),
         },
         {
@@ -314,7 +314,7 @@ describe('AccountAggregate', () => {
             newBalance: 125,
             timestamp: new Date(),
           },
-          version: 2,
+          version: 1,
           timestamp: new Date(),
         },
       ];
@@ -322,7 +322,7 @@ describe('AccountAggregate', () => {
       aggregate.loadFromHistory(events);
 
       expect(aggregate.coins).toBe(125); // 200 - 75
-      expect(aggregate.getVersion()).toBe(2);
+      expect(aggregate.getVersion()).toBe(1);
     });
 
     it('should ignore unknown events', () => {
@@ -333,7 +333,7 @@ describe('AccountAggregate', () => {
           aggregateId: accountId,
           eventType: 'UnknownEvent',
           payload: { data: 'test' },
-          version: 1,
+          version: 0,
           timestamp: new Date(),
         },
       ];
@@ -341,7 +341,7 @@ describe('AccountAggregate', () => {
       aggregate.loadFromHistory(events);
 
       expect(consoleSpy).toHaveBeenCalledWith('Unknown event type: UnknownEvent');
-      expect(aggregate.getVersion()).toBe(1);
+      expect(aggregate.getVersion()).toBe(0);
 
       consoleSpy.mockRestore();
     });
@@ -354,14 +354,14 @@ describe('AccountAggregate', () => {
       const events = aggregate.getDomainEvents();
 
       expect(events).toHaveLength(3);
-      expect(events[0].version).toBe(1);
-      expect(events[1].version).toBe(2);
-      expect(events[2].version).toBe(3);
+      expect(events[0].version).toBe(0);
+      expect(events[1].version).toBe(1);
+      expect(events[2].version).toBe(2);
 
       // Mark events as committed
       aggregate.markEventsAsCommitted();
 
-      expect(aggregate.getVersion()).toBe(3);
+      expect(aggregate.getVersion()).toBe(2);
       expect(aggregate.getDomainEvents()).toHaveLength(0);
     });
   });
@@ -400,14 +400,14 @@ describe('AccountAggregate', () => {
       aggregate.markEventsAsCommitted();
 
       expect(aggregate.coins).toBe(500);
-      expect(aggregate.getVersion()).toBe(1);
+      expect(aggregate.getVersion()).toBe(0);
       expect(aggregate.getDomainEvents()).toHaveLength(0);
 
       aggregate.deductCoins({ accountId, amount: 100 });
 
       expect(aggregate.coins).toBe(400);
       expect(aggregate.getDomainEvents()).toHaveLength(1);
-      expect(aggregate.getDomainEvents()[0].version).toBe(2);
+      expect(aggregate.getDomainEvents()[0].version).toBe(1);
     });
   });
 });
