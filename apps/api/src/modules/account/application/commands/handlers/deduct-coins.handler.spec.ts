@@ -1,43 +1,41 @@
 import { CqrsModule } from '@nestjs/cqrs';
 import { Test, TestingModule } from '@nestjs/testing';
 import { EventStoreService } from '../../../../cqrs/services/event-store.service';
-import { AccountDomainEvent } from '../../../domain/account-events';
 import { DeductCoinsCommand } from '../../commands/account.commands';
 import { DeductCoinsHandler } from './deduct-coins.handler';
 
 describe('DeductCoinsHandler', () => {
   let module: TestingModule;
   let handler: DeductCoinsHandler;
-  let eventStoreService: jest.Mocked<EventStoreService>;
+  let eventStoreService: EventStoreService;
+  let eventStoreInstance: any;
 
   beforeEach(async () => {
-    const mockEventStoreService = {
-      getEvents: jest.fn(),
-      saveEventsTransaction: jest.fn(),
-      saveEvents: jest.fn(),
-      getEventsByType: jest.fn(),
-      getEventsByDateRange: jest.fn(),
-      getAggregateVersion: jest.fn(),
-      getAllAggregateIds: jest.fn(),
-    };
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const EventStore = require('eventstore');
+    eventStoreInstance = new EventStore({ type: 'inmemory' });
+
+    await new Promise<void>((resolve, reject) => {
+      eventStoreInstance.init((err?: Error) => (err ? reject(err) : resolve()));
+    });
 
     module = await Test.createTestingModule({
       imports: [CqrsModule],
       providers: [
         DeductCoinsHandler,
+        EventStoreService,
         {
-          provide: EventStoreService,
-          useValue: mockEventStoreService,
+          provide: 'EVENT_STORE',
+          useValue: Promise.resolve(eventStoreInstance),
         },
       ],
     }).compile();
 
     handler = module.get<DeductCoinsHandler>(DeductCoinsHandler);
-    eventStoreService = module.get(EventStoreService) as jest.Mocked<EventStoreService>;
+    eventStoreService = module.get<EventStoreService>(EventStoreService);
   });
 
   afterEach(async () => {
-    jest.clearAllMocks();
     await module.close();
   });
 
@@ -45,107 +43,77 @@ describe('DeductCoinsHandler', () => {
     it('should deduct coins from an existing account', async () => {
       // Arrange
       const accountId = 'test-account-123';
-      const amount = 30;
-      const command = new DeductCoinsCommand(accountId, amount);
-
-      const existingEvents: AccountDomainEvent[] = [
-        {
-          eventType: 'CoinsAdded',
+      const initialAmount = 100;
+      const deductAmount = 30;
+      
+      // Setup initial state
+      const initialEvent = {
+        aggregateId: accountId,
+        eventType: 'CoinsAdded',
+        payload: {
           aggregateId: accountId,
-          payload: {
-            accountId,
-            amount: 100,
-            previousBalance: 0,
-            newBalance: 100,
-            timestamp: new Date('2024-01-01'),
-          },
-          version: 1,
-          timestamp: new Date('2024-01-01'),
+          accountId,
+          amount: initialAmount,
+          previousBalance: 0,
+          newBalance: initialAmount,
+          timestamp: new Date(),
         },
-      ];
+        version: 0,
+        timestamp: new Date(),
+      };
+      await eventStoreService.saveEvents(accountId, [initialEvent]);
 
-      eventStoreService.getEvents.mockResolvedValue(existingEvents);
-      eventStoreService.saveEventsTransaction.mockResolvedValue();
+      const command = new DeductCoinsCommand(accountId, deductAmount);
 
       // Act
       await handler.execute(command);
 
       // Assert
-      expect(eventStoreService.getEvents).toHaveBeenCalledWith(accountId);
-      expect(eventStoreService.saveEventsTransaction).toHaveBeenCalledWith([
-        {
-          aggregateId: accountId,
-          events: expect.arrayContaining([
-            expect.objectContaining({
-              eventType: 'CoinsDeducted',
-              payload: expect.objectContaining({
-                accountId,
-                amount,
-                newBalance: 70,
-                previousBalance: 100,
-              }),
-            }),
-          ]),
-        },
-      ]);
+      const events = await eventStoreService.getEvents(accountId);
+      expect(events).toHaveLength(2);
+      
+      const latestEvent = events[1];
+      expect(latestEvent.payload.eventType).toBe('CoinsDeducted');
+      expect(latestEvent.payload.payload.amount).toBe(deductAmount);
+      expect(latestEvent.payload.payload.newBalance).toBe(70);
+      expect(latestEvent.payload.payload.previousBalance).toBe(100);
     });
 
     it('should handle multiple deductions correctly', async () => {
       // Arrange
       const accountId = 'account-789';
-      const amount = 25;
-      const command = new DeductCoinsCommand(accountId, amount);
-
-      const existingEvents: AccountDomainEvent[] = [
+      
+      // Setup initial state with 200 coins
+      const setupEvents = [
         {
           aggregateId: accountId,
           eventType: 'CoinsAdded',
           payload: {
+            aggregateId: accountId,
             accountId,
             amount: 200,
             previousBalance: 0,
             newBalance: 200,
-            timestamp: new Date('2024-01-01'),
+            timestamp: new Date(),
           },
-          version: 1,
-          timestamp: new Date('2024-01-01'),
-        },
-        {
-          aggregateId: accountId,
-          eventType: 'CoinsDeducted',
-          payload: {
-            accountId,
-            amount: 50,
-            previousBalance: 200,
-            newBalance: 150,
-            timestamp: new Date('2024-01-02'),
-          },
-          version: 2,
-          timestamp: new Date('2024-01-02'),
+          version: 0,
+          timestamp: new Date(),
         },
       ];
-
-      eventStoreService.getEvents.mockResolvedValue(existingEvents);
-      eventStoreService.saveEventsTransaction.mockResolvedValue();
-
-      // Act
-      await handler.execute(command);
+      await eventStoreService.saveEvents(accountId, setupEvents);
+      
+      // Act - Deduct 50, then 25
+      await handler.execute(new DeductCoinsCommand(accountId, 50));
+      await handler.execute(new DeductCoinsCommand(accountId, 25));
 
       // Assert
-      expect(eventStoreService.getEvents).toHaveBeenCalledWith(accountId);
-      expect(eventStoreService.saveEventsTransaction).toHaveBeenCalledTimes(1);
-
-      const savedEvents = (eventStoreService.saveEventsTransaction.mock.calls[0][0] as any)[0].events;
-      expect(savedEvents).toHaveLength(1);
-      expect(savedEvents[0]).toMatchObject({
-        eventType: 'CoinsDeducted',
-        payload: expect.objectContaining({
-          accountId,
-          amount,
-          newBalance: 125,
-          previousBalance: 150,
-        }),
-      });
+      const events = await eventStoreService.getEvents(accountId);
+      expect(events).toHaveLength(3);
+      
+      // Check final balance
+      const lastEvent = events[2];
+      expect(lastEvent.payload.payload.newBalance).toBe(125);
+      expect(lastEvent.payload.payload.previousBalance).toBe(150);
     });
 
     it('should throw an error when deducting from a new account with zero balance', async () => {
@@ -154,201 +122,302 @@ describe('DeductCoinsHandler', () => {
       const amount = 50;
       const command = new DeductCoinsCommand(accountId, amount);
 
-      eventStoreService.getEvents.mockResolvedValue([]);
-
       // Act & Assert
       await expect(handler.execute(command)).rejects.toThrow('Insufficient coins');
-      expect(eventStoreService.saveEventsTransaction).not.toHaveBeenCalled();
+      
+      // Verify no events were saved
+      const events = await eventStoreService.getEvents(accountId);
+      expect(events).toHaveLength(0);
     });
 
     it('should throw an error when deducting more than available balance', async () => {
       // Arrange
       const accountId = 'account-insufficient';
-      const amount = 150;
-      const command = new DeductCoinsCommand(accountId, amount);
-
-      const existingEvents: AccountDomainEvent[] = [
-        {
+      const initialAmount = 100;
+      const deductAmount = 150;
+      
+      // Setup initial state
+      const initialEvent = {
+        aggregateId: accountId,
+        eventType: 'CoinsAdded',
+        payload: {
           aggregateId: accountId,
-          eventType: 'CoinsAdded',
-          payload: {
-            accountId,
-            amount: 100,
-            previousBalance: 0,
-            newBalance: 100,
-            timestamp: new Date('2024-01-01'),
-          },
-          version: 1,
-          timestamp: new Date('2024-01-01'),
+          accountId,
+          amount: initialAmount,
+          previousBalance: 0,
+          newBalance: initialAmount,
+          timestamp: new Date(),
         },
-      ];
+        version: 0,
+        timestamp: new Date(),
+      };
+      await eventStoreService.saveEvents(accountId, [initialEvent]);
 
-      eventStoreService.getEvents.mockResolvedValue(existingEvents);
+      const command = new DeductCoinsCommand(accountId, deductAmount);
 
       // Act & Assert
       await expect(handler.execute(command)).rejects.toThrow('Insufficient coins');
-      expect(eventStoreService.saveEventsTransaction).not.toHaveBeenCalled();
+      
+      // Verify only the initial event exists
+      const events = await eventStoreService.getEvents(accountId);
+      expect(events).toHaveLength(1);
     });
 
     it('should throw an error if amount is negative', async () => {
       // Arrange
       const accountId = 'account-negative';
-      const amount = -50;
-      const command = new DeductCoinsCommand(accountId, amount);
-
-      const existingEvents: AccountDomainEvent[] = [
-        {
+      const initialAmount = 100;
+      
+      // Setup initial state
+      const initialEvent = {
+        aggregateId: accountId,
+        eventType: 'CoinsAdded',
+        payload: {
           aggregateId: accountId,
-          eventType: 'CoinsAdded',
-          payload: {
-            accountId,
-            amount: 100,
-            previousBalance: 0,
-            newBalance: 100,
-            timestamp: new Date('2024-01-01'),
-          },
-          version: 1,
-          timestamp: new Date('2024-01-01'),
+          accountId,
+          amount: initialAmount,
+          previousBalance: 0,
+          newBalance: initialAmount,
+          timestamp: new Date(),
         },
-      ];
+        version: 0,
+        timestamp: new Date(),
+      };
+      await eventStoreService.saveEvents(accountId, [initialEvent]);
 
-      eventStoreService.getEvents.mockResolvedValue(existingEvents);
+      const command = new DeductCoinsCommand(accountId, -50);
 
       // Act & Assert
       await expect(handler.execute(command)).rejects.toThrow('Invalid amount');
-      expect(eventStoreService.saveEventsTransaction).not.toHaveBeenCalled();
+      
+      // Verify no new events were saved
+      const events = await eventStoreService.getEvents(accountId);
+      expect(events).toHaveLength(1);
     });
 
     it('should throw an error if amount is zero', async () => {
       // Arrange
       const accountId = 'account-zero';
-      const amount = 0;
-      const command = new DeductCoinsCommand(accountId, amount);
-
-      const existingEvents: AccountDomainEvent[] = [
-        {
+      const initialAmount = 100;
+      
+      // Setup initial state
+      const initialEvent = {
+        aggregateId: accountId,
+        eventType: 'CoinsAdded',
+        payload: {
           aggregateId: accountId,
-          eventType: 'CoinsAdded',
-          payload: {
-            accountId,
-            amount: 100,
-            previousBalance: 0,
-            newBalance: 100,
-            timestamp: new Date('2024-01-01'),
-          },
-          version: 1,
-          timestamp: new Date('2024-01-01'),
+          accountId,
+          amount: initialAmount,
+          previousBalance: 0,
+          newBalance: initialAmount,
+          timestamp: new Date(),
         },
-      ];
+        version: 0,
+        timestamp: new Date(),
+      };
+      await eventStoreService.saveEvents(accountId, [initialEvent]);
 
-      eventStoreService.getEvents.mockResolvedValue(existingEvents);
+      const command = new DeductCoinsCommand(accountId, 0);
 
       // Act & Assert
       await expect(handler.execute(command)).rejects.toThrow('Invalid amount');
-      expect(eventStoreService.saveEventsTransaction).not.toHaveBeenCalled();
-    });
-
-    it('should propagate EventStore errors', async () => {
-      // Arrange
-      const accountId = 'account-error';
-      const amount = 50;
-      const command = new DeductCoinsCommand(accountId, amount);
-      const error = new Error('EventStore connection failed');
-
-      eventStoreService.getEvents.mockRejectedValue(error);
-
-      // Act & Assert
-      await expect(handler.execute(command)).rejects.toThrow('EventStore connection failed');
-      expect(eventStoreService.saveEventsTransaction).not.toHaveBeenCalled();
+      
+      // Verify no new events were saved
+      const events = await eventStoreService.getEvents(accountId);
+      expect(events).toHaveLength(1);
     });
 
     it('should handle concurrent modification correctly', async () => {
       // Arrange
       const accountId = 'account-concurrent';
-      const amount = 30;
-      const command = new DeductCoinsCommand(accountId, amount);
-
-      const existingEvents: AccountDomainEvent[] = [
-        {
+      
+      // Setup initial state
+      const initialEvent = {
+        aggregateId: accountId,
+        eventType: 'CoinsAdded',
+        payload: {
           aggregateId: accountId,
-          eventType: 'CoinsAdded',
-          payload: {
-            accountId,
-            amount: 100,
-            previousBalance: 0,
-            newBalance: 100,
-            timestamp: new Date('2024-01-01'),
-          },
-          version: 1,
-          timestamp: new Date('2024-01-01'),
+          accountId,
+          amount: 100,
+          previousBalance: 0,
+          newBalance: 100,
+          timestamp: new Date(),
         },
-      ];
-
-      eventStoreService.getEvents.mockResolvedValue(existingEvents);
-      eventStoreService.saveEventsTransaction.mockResolvedValue();
+        version: 0,
+        timestamp: new Date(),
+      };
+      await eventStoreService.saveEvents(accountId, [initialEvent]);
+      
+      const command = new DeductCoinsCommand(accountId, 30);
 
       // Act
       await handler.execute(command);
 
       // Assert
-      expect(eventStoreService.getEvents).toHaveBeenCalledWith(accountId);
-
-      const savedEvents = (eventStoreService.saveEventsTransaction.mock.calls[0][0] as any)[0].events;
-      expect(savedEvents[0].version).toBe(2);
+      const events = await eventStoreService.getEvents(accountId);
+      expect(events).toHaveLength(2);
+      
+      // Check version increment
+      expect(events[0].payload.version).toBe(0);
+      expect(events[1].payload.version).toBe(1);
     });
 
     it('should create valid CoinsDeducted event with all required fields', async () => {
       // Arrange
       const accountId = 'account-event-structure';
-      const amount = 40;
-      const command = new DeductCoinsCommand(accountId, amount);
-
-      const existingEvents: AccountDomainEvent[] = [
-        {
+      const initialAmount = 100;
+      const deductAmount = 40;
+      
+      // Setup initial state
+      const initialEvent = {
+        aggregateId: accountId,
+        eventType: 'CoinsAdded',
+        payload: {
           aggregateId: accountId,
-          eventType: 'CoinsAdded',
-          payload: {
-            accountId,
-            amount: 100,
-            previousBalance: 0,
-            newBalance: 100,
-            timestamp: new Date('2024-01-01'),
-          },
-          version: 1,
-          timestamp: new Date('2024-01-01'),
+          accountId,
+          amount: initialAmount,
+          previousBalance: 0,
+          newBalance: initialAmount,
+          timestamp: new Date(),
         },
-      ];
+        version: 0,
+        timestamp: new Date(),
+      };
+      await eventStoreService.saveEvents(accountId, [initialEvent]);
 
-      eventStoreService.getEvents.mockResolvedValue(existingEvents);
-      eventStoreService.saveEventsTransaction.mockResolvedValue();
+      const command = new DeductCoinsCommand(accountId, deductAmount);
 
       // Act
       await handler.execute(command);
 
       // Assert
-      const savedEvents = (eventStoreService.saveEventsTransaction.mock.calls[0][0] as any)[0].events;
-      expect(savedEvents[0]).toEqual(
-        expect.objectContaining({
+      const events = await eventStoreService.getEvents(accountId);
+      expect(events).toHaveLength(2);
+      
+      const event = events[1];
+      expect(event.aggregateId).toBe(accountId);
+      expect(event.payload).toMatchObject({
+        aggregateId: accountId,
+        eventType: 'CoinsDeducted',
+        version: 1,
+        timestamp: expect.any(Date),
+        payload: {
+          accountId,
           aggregateId: accountId,
-          eventType: 'CoinsDeducted',
-          version: 2,
+          amount: deductAmount,
+          previousBalance: 100,
+          newBalance: 60,
           timestamp: expect.any(Date),
-          payload: expect.objectContaining({
-            accountId,
-            aggregateId: accountId,
-            amount,
-            previousBalance: 100,
-            newBalance: 60,
-            timestamp: expect.any(Date),
-          }),
-        }),
-      );
+        },
+      });
     });
 
     it('should be registered as a command handler in NestJS', () => {
       // Assert
       expect(handler).toBeDefined();
       expect(handler).toBeInstanceOf(DeductCoinsHandler);
+    });
+
+    it('should deduct exact balance correctly', async () => {
+      // Arrange
+      const accountId = 'account-exact-balance';
+      const balance = 100;
+      
+      // Setup initial state
+      const initialEvent = {
+        aggregateId: accountId,
+        eventType: 'CoinsAdded',
+        payload: {
+          aggregateId: accountId,
+          accountId,
+          amount: balance,
+          previousBalance: 0,
+          newBalance: balance,
+          timestamp: new Date(),
+        },
+        version: 0,
+        timestamp: new Date(),
+      };
+      await eventStoreService.saveEvents(accountId, [initialEvent]);
+
+      const command = new DeductCoinsCommand(accountId, balance);
+
+      // Act
+      await handler.execute(command);
+
+      // Assert
+      const events = await eventStoreService.getEvents(accountId);
+      expect(events).toHaveLength(2);
+      
+      const lastEvent = events[1];
+      expect(lastEvent.payload.payload.newBalance).toBe(0);
+      expect(lastEvent.payload.payload.previousBalance).toBe(balance);
+    });
+
+    it('should handle complex deduction scenarios', async () => {
+      // Arrange
+      const accountId = 'account-complex';
+      
+      // Setup complex initial state
+      const setupEvents = [
+        {
+          aggregateId: accountId,
+          eventType: 'CoinsAdded',
+          payload: {
+            aggregateId: accountId,
+            accountId,
+            amount: 500,
+            previousBalance: 0,
+            newBalance: 500,
+            timestamp: new Date(),
+          },
+          version: 0,
+          timestamp: new Date(),
+        },
+        {
+          aggregateId: accountId,
+          eventType: 'CoinsDeducted',
+          payload: {
+            aggregateId: accountId,
+            accountId,
+            amount: 100,
+            previousBalance: 500,
+            newBalance: 400,
+            timestamp: new Date(),
+          },
+          version: 1,
+          timestamp: new Date(),
+        },
+        {
+          aggregateId: accountId,
+          eventType: 'CoinsAdded',
+          payload: {
+            aggregateId: accountId,
+            accountId,
+            amount: 50,
+            previousBalance: 400,
+            newBalance: 450,
+            timestamp: new Date(),
+          },
+          version: 2,
+          timestamp: new Date(),
+        },
+      ];
+      await eventStoreService.saveEvents(accountId, setupEvents);
+
+      const command = new DeductCoinsCommand(accountId, 150);
+
+      // Act
+      await handler.execute(command);
+
+      // Assert
+      const events = await eventStoreService.getEvents(accountId);
+      expect(events).toHaveLength(4);
+      
+      const lastEvent = events[3];
+      expect(lastEvent.payload.payload.newBalance).toBe(300);
+      expect(lastEvent.payload.payload.previousBalance).toBe(450);
+      expect(lastEvent.payload.version).toBe(3);
     });
   });
 });

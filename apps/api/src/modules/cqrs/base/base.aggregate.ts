@@ -10,7 +10,7 @@ export interface DomainEvent {
 
 export abstract class BaseAggregate extends AggregateRoot {
   protected readonly aggregateId: string;
-  private version: number = 0;
+  private version: number = -1;
 
   constructor(aggregateId: string) {
     super();
@@ -30,15 +30,23 @@ export abstract class BaseAggregate extends AggregateRoot {
     if (events.length === 0) return;
 
     events.forEach(event => {
+      // Handle wrapped events from EventStore
+      // If event has a payload property that is also a DomainEvent, unwrap it
+      const actualEvent = (event as any).payload && 
+                         typeof (event as any).payload === 'object' &&
+                         'aggregateId' in (event as any).payload &&
+                         'eventType' in (event as any).payload 
+                         ? (event as any).payload : event;
+      
       // Validate event belongs to this aggregate
-      if (event.aggregateId !== this.aggregateId) {
+      if (actualEvent.aggregateId !== this.aggregateId) {
         throw new Error(
-          `Event aggregate ID ${event.aggregateId} does not match current aggregate ID ${this.aggregateId}`,
+          `Event aggregate ID ${actualEvent.aggregateId} does not match current aggregate ID ${this.aggregateId}`,
         );
       }
 
-      this.applyEvent(event, false);
-      this.version = Math.max(this.version, event.version);
+      this.applyEvent(actualEvent, false);
+      this.version = Math.max(this.version, actualEvent.version ?? this.version);
     });
   }
 
