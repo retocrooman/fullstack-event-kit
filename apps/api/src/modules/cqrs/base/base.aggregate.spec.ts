@@ -50,7 +50,7 @@ describe('BaseAggregate', () => {
   describe('constructor', () => {
     it('should create aggregate with valid ID', () => {
       expect(aggregate.getId()).toBe(aggregateId);
-      expect(aggregate.getVersion()).toBe(0);
+      expect(aggregate.getVersion()).toBe(-1);
     });
 
     it('should throw error for empty aggregate ID', () => {
@@ -65,14 +65,14 @@ describe('BaseAggregate', () => {
       aggregate.changeValue(newValue);
 
       expect(aggregate.getValue()).toBe(newValue);
-      expect(aggregate.getVersion()).toBe(0); // Version not updated until commit
+      expect(aggregate.getVersion()).toBe(-1); // Version not updated until commit
 
       const events = aggregate.getDomainEvents();
       expect(events).toHaveLength(1);
-      expect(events[0].eventType).toBe('Object');
+      expect(events[0].eventType).toBe('ValueChangedEvent');
       expect(events[0].aggregateId).toBe(aggregateId);
-      expect(events[0].version).toBe(1); // First event gets version 1
-      expect((events[0].payload as any).payload.newValue).toBe(newValue);
+      expect(events[0].version).toBe(0); // First event gets version 0
+      expect((events[0].payload as any).newValue).toBe(newValue);
     });
 
     it('should increment version for multiple events', () => {
@@ -80,14 +80,14 @@ describe('BaseAggregate', () => {
       aggregate.changeValue('value2');
       aggregate.changeValue('value3');
 
-      expect(aggregate.getVersion()).toBe(0); // Version not updated until commit
+      expect(aggregate.getVersion()).toBe(-1); // Version not updated until commit
       expect(aggregate.getValue()).toBe('value3');
 
       const events = aggregate.getDomainEvents();
       expect(events).toHaveLength(3);
-      expect(events[0].version).toBe(1); // version 0 + 0 + 1
-      expect(events[1].version).toBe(2); // version 0 + 1 + 1
-      expect(events[2].version).toBe(3); // version 0 + 2 + 1
+      expect(events[0].version).toBe(0); // version -1 + 0 + 1
+      expect(events[1].version).toBe(1); // version -1 + 1 + 1
+      expect(events[2].version).toBe(2); // version -1 + 2 + 1
     });
   });
 
@@ -98,14 +98,14 @@ describe('BaseAggregate', () => {
           aggregateId,
           eventType: 'ValueChangedEvent',
           payload: { newValue: 'historic-value-1' },
-          version: 1,
+          version: 0,
           timestamp: new Date(),
         },
         {
           aggregateId,
           eventType: 'ValueChangedEvent',
           payload: { newValue: 'historic-value-2' },
-          version: 2,
+          version: 1,
           timestamp: new Date(),
         },
       ];
@@ -113,14 +113,14 @@ describe('BaseAggregate', () => {
       aggregate.loadFromHistory(historyEvents);
 
       expect(aggregate.getValue()).toBe('historic-value-2');
-      expect(aggregate.getVersion()).toBe(2);
+      expect(aggregate.getVersion()).toBe(1);
     });
 
     it('should handle empty events array', () => {
       aggregate.loadFromHistory([]);
 
       expect(aggregate.getValue()).toBe('');
-      expect(aggregate.getVersion()).toBe(0);
+      expect(aggregate.getVersion()).toBe(-1);
     });
 
     it('should throw error for mismatched aggregate ID', () => {
@@ -129,7 +129,7 @@ describe('BaseAggregate', () => {
           aggregateId: 'different-id',
           eventType: 'ValueChangedEvent',
           payload: { newValue: 'test' },
-          version: 1,
+          version: 0,
           timestamp: new Date(),
         },
       ];
@@ -171,8 +171,8 @@ describe('BaseAggregate', () => {
       const events = aggregate.getDomainEvents();
 
       expect(events).toHaveLength(2);
-      expect(events[0].version).toBe(1);
-      expect(events[1].version).toBe(2);
+      expect(events[0].version).toBe(0);
+      expect(events[1].version).toBe(1);
       expect(events[0].aggregateId).toBe(aggregateId);
       expect(events[1].aggregateId).toBe(aggregateId);
     });
@@ -192,7 +192,7 @@ describe('BaseAggregate', () => {
       aggregate.markEventsAsCommitted();
 
       expect(aggregate.getDomainEvents()).toHaveLength(0);
-      expect(aggregate.getVersion()).toBe(1); // Version updated after commit
+      expect(aggregate.getVersion()).toBe(0); // Version updated after commit
     });
 
     it('should handle no events to commit', () => {
@@ -209,11 +209,11 @@ describe('BaseAggregate', () => {
       aggregate.changeValue('value2');
       aggregate.changeValue('value3');
 
-      expect(aggregate.getVersion()).toBe(0); // Version not updated until commit
+      expect(aggregate.getVersion()).toBe(-1); // Version not updated until commit
 
       aggregate.markEventsAsCommitted();
 
-      expect(aggregate.getVersion()).toBe(3); // Now updated to latest event version
+      expect(aggregate.getVersion()).toBe(2); // Now updated to latest event version
       expect(aggregate.getDomainEvents()).toHaveLength(0);
     });
   });

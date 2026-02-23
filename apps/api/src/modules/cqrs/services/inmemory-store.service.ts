@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { DomainEvent } from '../base/base.aggregate';
 import { ConcurrencyConflictError } from '../cqrs-errors';
 import { EventStore } from '../cqrs-types';
 
@@ -6,7 +7,7 @@ import { EventStore } from '../cqrs-types';
 export class InmemoryStoreService {
   constructor(private eventStore: EventStore) {}
 
-  async getEvents(aggregateId: string): Promise<any[]> {
+  async getEvents(aggregateId: string): Promise<DomainEvent[]> {
     return new Promise(resolve => {
       this.eventStore.getEventStream(aggregateId, (err, stream) => {
         resolve(stream?.events || []);
@@ -14,7 +15,7 @@ export class InmemoryStoreService {
     });
   }
 
-  async saveEvents(aggregateId: string, events: any[]): Promise<void> {
+  async saveEvents(aggregateId: string, events: DomainEvent[]): Promise<void> {
     if (events.length === 0) return;
 
     return new Promise((resolve, reject) => {
@@ -24,17 +25,17 @@ export class InmemoryStoreService {
         if (stream) {
           const versionError = this.checkVersionConflict(aggregateId, events, stream);
           if (versionError) return reject(versionError);
-          
+
           events.forEach(event => stream.addEvent(event));
           stream.commit(commitErr => (commitErr ? reject(commitErr) : resolve()));
         } else {
           this.eventStore.getEventStream(aggregateId, (newErr, newStream) => {
             if (newErr) return reject(newErr);
             if (!newStream) return reject(new Error('Failed to create stream'));
-            
+
             const versionError = this.checkVersionConflict(aggregateId, events, newStream);
             if (versionError) return reject(versionError);
-            
+
             events.forEach(event => newStream.addEvent(event));
             newStream.commit(commitErr => (commitErr ? reject(commitErr) : resolve()));
           });
@@ -43,10 +44,8 @@ export class InmemoryStoreService {
     });
   }
 
-  async saveEventsWithTransaction(
-    operations: Array<{ aggregateId: string; events: any[] }>,
-  ): Promise<void> {
-    const savedStates: Array<{ aggregateId: string; originalEvents: any[] }> = [];
+  async saveEventsWithTransaction(operations: Array<{ aggregateId: string; events: DomainEvent[] }>): Promise<void> {
+    const savedStates: Array<{ aggregateId: string; originalEvents: DomainEvent[] }> = [];
 
     try {
       for (const { aggregateId } of operations) {
@@ -73,7 +72,7 @@ export class InmemoryStoreService {
     return new Promise((resolve, reject) => {
       this.eventStore.getEventStream(aggregateId, (err: any, stream: any) => {
         if (err) return reject(err);
-        
+
         if (stream) {
           stream.events = events;
         }

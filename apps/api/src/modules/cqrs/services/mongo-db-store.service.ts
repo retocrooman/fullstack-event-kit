@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
+import { DomainEvent } from '../base/base.aggregate';
 import { ConcurrencyConflictError } from '../cqrs-errors';
-import { EventStore } from '../cqrs-types';
+import { EventStore, EventStoreStream } from '../cqrs-types';
 
 @Injectable()
 export class MongoDbStoreService {
@@ -14,7 +15,7 @@ export class MongoDbStoreService {
     });
   }
 
-  async saveEvents(aggregateId: string, events: any[]): Promise<void> {
+  async saveEvents(aggregateId: string, events: DomainEvent[]): Promise<void> {
     if (events.length === 0) return;
 
     return new Promise((resolve, reject) => {
@@ -24,17 +25,17 @@ export class MongoDbStoreService {
         if (stream) {
           const versionError = this.checkVersionConflict(aggregateId, events, stream);
           if (versionError) return reject(versionError);
-          
+
           events.forEach(event => stream.addEvent(event));
           stream.commit(commitErr => (commitErr ? reject(commitErr) : resolve()));
         } else {
           this.eventStore.getEventStream(aggregateId, (newErr, newStream) => {
             if (newErr) return reject(newErr);
             if (!newStream) return reject(new Error('Failed to create stream'));
-            
+
             const versionError = this.checkVersionConflict(aggregateId, events, newStream);
             if (versionError) return reject(versionError);
-            
+
             events.forEach(event => newStream.addEvent(event));
             newStream.commit(commitErr => (commitErr ? reject(commitErr) : resolve()));
           });
@@ -44,7 +45,7 @@ export class MongoDbStoreService {
   }
 
   async saveEventsWithTransaction(
-    operations: Array<{ aggregateId: string; events: any[] }>,
+    operations: Array<{ aggregateId: string; events: DomainEvent[] }>,
     client: any,
   ): Promise<void> {
     const session = client.startSession();
@@ -59,11 +60,15 @@ export class MongoDbStoreService {
     }
   }
 
-  private getCurrentVersion(stream: any): number {
+  private getCurrentVersion(stream: EventStoreStream): number {
     return stream.lastRevision ?? stream.currentRevision ?? -1;
   }
 
-  private checkVersionConflict(aggregateId: string, events: any[], stream: any): ConcurrencyConflictError | null {
+  private checkVersionConflict(
+    aggregateId: string,
+    events: DomainEvent[],
+    stream: EventStoreStream,
+  ): ConcurrencyConflictError | null {
     if (events.length > 0 && events[0].version !== undefined) {
       const currentVersion = this.getCurrentVersion(stream);
       const expectedVersion = events[0].version - 1;

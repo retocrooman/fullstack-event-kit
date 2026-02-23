@@ -1,6 +1,8 @@
+import { DomainEvent } from '../../cqrs/base/base.aggregate';
+
 // Domain Events for Account
-export interface CoinsAddedEvent {
-  type: 'CoinsAdded';
+export interface CoinsAddedEvent extends DomainEvent {
+  eventType: 'CoinsAdded';
   aggregateId: string;
   payload: {
     accountId: string;
@@ -11,8 +13,8 @@ export interface CoinsAddedEvent {
   };
 }
 
-export interface CoinsDeductedEvent {
-  type: 'CoinsDeducted';
+export interface CoinsDeductedEvent extends DomainEvent {
+  eventType: 'CoinsDeducted';
   aggregateId: string;
   payload: {
     accountId: string;
@@ -23,8 +25,8 @@ export interface CoinsDeductedEvent {
   };
 }
 
-export interface CoinsReceivedEvent {
-  type: 'CoinsReceived';
+export interface CoinsReceivedEvent extends DomainEvent {
+  eventType: 'CoinsReceived';
   aggregateId: string;
   payload: {
     accountId: string;
@@ -36,19 +38,17 @@ export interface CoinsReceivedEvent {
   };
 }
 
-export interface CoinsTransferredEvent {
-  type: 'CoinsTransferred';
+export interface CoinsTransferredEvent extends DomainEvent {
+  eventType: 'CoinsTransferred';
   aggregateId: string;
   payload: {
     fromAccountId: string;
     toAccountId: string;
     amount: number;
+    previousBalance: number;
+    newBalance: number;
     timestamp: Date;
   };
 }
 
-export type AccountDomainEvent = 
-  | CoinsAddedEvent
-  | CoinsDeductedEvent
-  | CoinsReceivedEvent
-  | CoinsTransferredEvent;
+export type AccountDomainEvent = CoinsAddedEvent | CoinsDeductedEvent | CoinsReceivedEvent | CoinsTransferredEvent;
